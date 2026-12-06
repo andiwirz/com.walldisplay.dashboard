@@ -862,6 +862,11 @@ class ShellyWallDisplayApp extends Homey.App {
           // 'slider' ist das bisherige Verhalten und bleibt Standard.
           blindControl: this.homey.settings.get('blindControl') || 'slider',
           cameraFilterEnabled: this.homey.settings.get('cameraFilterEnabled') === true,
+          // Abrufintervall fuer das Kamerabild im Geraetefenster, in Sekunden.
+          // 10 s waren fest verdrahtet und bleiben Standard. Gemessen wechselt
+          // das Bild bei der Homey ohnehin nur etwa alle 25 s, ein kuerzeres
+          // Intervall bringt also vor allem Anfragen.
+          cameraRefreshSec: this.homey.settings.get('cameraRefreshSec') || 10,
           speakerFilterEnabled: this.homey.settings.get('speakerFilterEnabled') === true,
           thermostatFilterEnabled: this.homey.settings.get('thermostatFilterEnabled') === true,
           lightFilterEnabled: this.homey.settings.get('lightFilterEnabled') === true,
@@ -896,7 +901,7 @@ class ShellyWallDisplayApp extends Homey.App {
       if (url.pathname === '/api/settings' && req.method === 'POST') {
         const body = await this._readBody(req);
         const { key, value } = JSON.parse(body);
-        const allowed = ['port', 'enabledDevices', 'alarmPin', 'energyEnabled', 'batteryInvertSign', 'tileSize', 'tileHeight', 'enabledFlows', 'homeyToken', 'flowTileWidth', 'flowConfirm', 'flowPosition', 'dashboardTitle', 'fontSize', 'accentColor', 'tileRadius', 'headerHidden', 'viewDefault', 'viewBtnHidden', 'zoneOrder', 'coverFullscreen', 'coverFullscreenDelay', 'defaultProfileZones', 'defaultProfileDevices', 'tileColorMode', 'tileColorOn', 'tileColorOff', 'tileColorFlow', 'bgStyle', 'animMode', 'headerIconStyle', 'weatherEnabled', 'weatherHeaderBtn', 'weatherLat', 'weatherLon', 'weatherCity', 'weatherUnit', 'debugLogging', 'displayProfiles', 'evEnabled', 'evDeviceId', 'evCapabilities', 'evImageData', 'searchEnabled', 'themeMode', 'cameraFilterEnabled', 'speakerFilterEnabled', 'thermostatFilterEnabled', 'lightFilterEnabled', 'blindsFilterEnabled', 'roomFilterEnabled', 'dashboardLang', 'enabledMoods', 'tilePowerEnabled', 'blindControl'];
+        const allowed = ['port', 'enabledDevices', 'alarmPin', 'energyEnabled', 'batteryInvertSign', 'tileSize', 'tileHeight', 'enabledFlows', 'homeyToken', 'flowTileWidth', 'flowConfirm', 'flowPosition', 'dashboardTitle', 'fontSize', 'accentColor', 'tileRadius', 'headerHidden', 'viewDefault', 'viewBtnHidden', 'zoneOrder', 'coverFullscreen', 'coverFullscreenDelay', 'defaultProfileZones', 'defaultProfileDevices', 'tileColorMode', 'tileColorOn', 'tileColorOff', 'tileColorFlow', 'bgStyle', 'animMode', 'headerIconStyle', 'weatherEnabled', 'weatherHeaderBtn', 'weatherLat', 'weatherLon', 'weatherCity', 'weatherUnit', 'debugLogging', 'displayProfiles', 'evEnabled', 'evDeviceId', 'evCapabilities', 'evImageData', 'searchEnabled', 'themeMode', 'cameraFilterEnabled', 'cameraRefreshSec', 'speakerFilterEnabled', 'thermostatFilterEnabled', 'lightFilterEnabled', 'blindsFilterEnabled', 'roomFilterEnabled', 'dashboardLang', 'enabledMoods', 'tilePowerEnabled', 'blindControl'];
         if (!allowed.includes(key)) {
           res.writeHead(400);
           res.end(JSON.stringify({ error: 'Not allowed' }));

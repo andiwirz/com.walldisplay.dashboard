@@ -821,6 +821,19 @@
       <div class="status" id="camera-filter-status"></div>
     </div>
 
+    <!-- Camera Image -->
+    <div class="card collapsible" data-collapse-key="designCamRefresh">
+      <div class="card-title" data-i18n="camRefreshTitle">Camera Image</div>
+      <div style="margin-top:12px;">
+        <div class="card-title" data-i18n="camRefreshLabel">Refresh interval (seconds)</div>
+        <input type="number" id="cam-refresh-input" min="5" max="300" value="10"
+               style="width:80px;padding:6px 10px;border:1.5px solid #ddd;border-radius:8px;font-size:14px;margin-top:6px;"
+               onchange="saveCamRefresh(this.value)">
+        <p class="hint" data-i18n="camRefreshHint">How often the open camera window asks Homey for a new picture. Default: 10 s. Homey renews the picture itself only about every 25 s, so a shorter interval mainly adds requests. Tap the picture to reload at once.</p>
+      </div>
+      <div class="status" id="cam-refresh-status"></div>
+    </div>
+
     <!-- Speaker Filter -->
     <div class="card collapsible" data-collapse-key="designSpeakerFilter">
       <div class="card-title" data-i18n="speakerFilterTitle">Media Player Shortcut</div>
@@ -1482,6 +1495,10 @@
         cameraFilterLabel:  'Show camera button',
         cameraFilterHint:   'Adds a camera icon to the header. Tap to show only camera and doorbell tiles.',
         cameraFilterSaved:  'Setting saved',
+        camRefreshTitle:    'Camera Image',
+        camRefreshLabel:    'Refresh interval (seconds)',
+        camRefreshHint:     'How often the open camera window asks Homey for a new picture. Default: 10 s. Homey renews the picture itself only about every 25 s, so a shorter interval mainly adds requests. Tap the picture to reload at once.',
+        camRefreshSaved:    'Setting saved',
         speakerFilterTitle: 'Media Player Shortcut',
         speakerFilterLabel: 'Show media player button',
         speakerFilterHint:  'Adds a music icon to the header. Tap to show only speaker and media player tiles.',
@@ -1752,6 +1769,10 @@
         cameraFilterLabel:  'Kamera-Button anzeigen',
         cameraFilterHint:   'Zeigt ein Kamera-Symbol in der Kopfzeile. Antippen zeigt nur Kamera- und Türklingel-Kacheln.',
         cameraFilterSaved:  'Einstellung gespeichert',
+        camRefreshTitle:    'Kamerabild',
+        camRefreshLabel:    'Abrufintervall (Sekunden)',
+        camRefreshHint:     'Wie oft das offene Kamerafenster ein neues Bild bei der Homey holt. Standard: 10 s. Die Homey erneuert das Bild selbst nur etwa alle 25 s, ein kürzeres Intervall bringt also vor allem mehr Anfragen. Ein Tipp auf das Bild lädt sofort neu.',
+        camRefreshSaved:    'Einstellung gespeichert',
         speakerFilterTitle: 'Mediaplayer-Schnellzugriff',
         speakerFilterLabel: 'Mediaplayer-Button anzeigen',
         speakerFilterHint:  'Zeigt ein Musik-Symbol in der Kopfzeile. Antippen zeigt nur Speaker- und Mediaplayer-Kacheln.',
@@ -2261,6 +2282,7 @@
       var savedViewBtnHidden    = await hGetSafe('viewBtnHidden', false);
       var savedCoverFs          = await hGetSafe('coverFullscreen', true);
       var savedCoverFsDelay     = await hGetSafe('coverFullscreenDelay', 20);
+      var savedCamRefresh       = await hGetSafe('cameraRefreshSec', 10);
       var savedDebugLogging     = await hGetSafe('debugLogging', false);
 
       // ── General tab values ─────────────────────────────────────────
@@ -2304,6 +2326,7 @@
       document.getElementById('tile-power-toggle').checked = savedTilePower !== false;
       setBlindControl(savedBlindControl || 'slider', true);
       document.getElementById('camera-filter-toggle').checked = savedCameraFilter === true;
+      document.getElementById('cam-refresh-input').value = savedCamRefresh;
       document.getElementById('speaker-filter-toggle').checked = savedSpeakerFilter === true;
       document.getElementById('thermostat-filter-toggle').checked = savedThermostatFilter === true;
       document.getElementById('light-filter-toggle').checked = savedLightFilter === true;
@@ -3043,6 +3066,17 @@
         await hSet('coverFullscreen', enabled);
         showStatus('cover-fs-status', T.coverFsSaved, true);
       } catch (e) { showStatus('cover-fs-status', T.errorPrefix + e.message, false); }
+    }
+
+    async function saveCamRefresh(val) {
+      val = parseInt(val, 10);
+      if (isNaN(val) || val < 5) val = 5;
+      if (val > 300) val = 300;
+      document.getElementById('cam-refresh-input').value = val;
+      try {
+        await hSet('cameraRefreshSec', val);
+        showStatus('cam-refresh-status', T.camRefreshSaved, true);
+      } catch (e) { showStatus('cam-refresh-status', T.errorPrefix + e.message, false); }
     }
 
     async function saveCoverFsDelay(val) {

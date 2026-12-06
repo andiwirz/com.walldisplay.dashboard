@@ -182,6 +182,7 @@
   var _searchEnabled  = false; // 🔍 Search Button aktiv
   var _tilePower      = true;  // Watt-Wert auf den Gerätekacheln anzeigen
   var _blindControl   = 'slider'; // 'slider' | 'buttons' | 'both'
+  var _camRefreshMs   = 10000; // Kamerabild: Abrufintervall (Einstellung, Standard 10 s)
   var _cameraFilterEnabled  = false; // 📷 Camera Filter Button
   var _speakerFilterEnabled = false; // 🎵 Speaker Filter Button
   var _thermostatFilterEnabled = false; // 🌡️ Thermostat Filter Button
@@ -1320,6 +1321,13 @@
         _cameraFilterEnabled = cfg.cameraFilterEnabled === true;
         var camBtn = document.getElementById('camera-filter-btn');
         if (camBtn) camBtn.style.display = _cameraFilterEnabled ? '' : 'none';
+
+        // Fehlt der Wert (aeltere Installation), bleiben es die bisherigen 10 s.
+        var camSek = parseInt(cfg.cameraRefreshSec, 10);
+        if (!isFinite(camSek)) camSek = 10;
+        if (camSek < 5)   camSek = 5;
+        if (camSek > 300) camSek = 300;
+        _camRefreshMs = camSek * 1000;
 
         _speakerFilterEnabled = cfg.speakerFilterEnabled === true;
         var spkBtn = document.getElementById('speaker-filter-btn');
@@ -3542,6 +3550,7 @@
   var _cameraRefreshTimer = null;
   var _cameraAutoCloseTimer = null;  // Flow-Argument "duration" (Sekunden)
   var _cameraLoadTimer    = null;
+  var _camLaedt           = false; // laeuft gerade ein Bildabruf?
 
   // Calculate the constrained display size for a camera image,
   // matching the CSS rules: max-width:92vw, max-height:calc(92vh - 45px header).
@@ -3599,15 +3608,18 @@
       // #13 Timeout: wenn Bild nach 8 s nicht geladen → Fehlermeldung
       if (_cameraLoadTimer) clearTimeout(_cameraLoadTimer);
       _cameraLoadTimer = setTimeout(function () {
+        _camLaedt = false;
         spinner.style.display = 'none';
         img.style.display = 'none';
         err.style.display = 'flex';
       }, 8000);
+      _camLaedt = true;
       img.src = '/api/camera/' + deviceId + '?t=' + Date.now();
     }
 
     img.onload = function () {
       if (_cameraLoadTimer) { clearTimeout(_cameraLoadTimer); _cameraLoadTimer = null; }
+      _camLaedt = false;
       // Save natural dimensions and lock inner to exact display size (w + h)
       if (img.naturalWidth && img.naturalHeight) {
         try {
@@ -3629,6 +3641,7 @@
 
     img.onerror = function () {
       if (_cameraLoadTimer) { clearTimeout(_cameraLoadTimer); _cameraLoadTimer = null; }
+      _camLaedt = false;
       spinner.style.display = 'none';
       img.style.display = 'none';
       err.style.display = 'flex';
@@ -3638,7 +3651,16 @@
 
     refresh();
     clearInterval(_cameraRefreshTimer);
-    _cameraRefreshTimer = setInterval(refresh, 10000);
+    // Bei kurzem Intervall kann der vorige Abruf noch laufen. Ein neues
+    // img.src bricht ihn ab -- bei einer langsamen Kamera erschiene dann nie
+    // ein Bild. Also diesen Takt ueberspringen statt abzuwuergen. Der
+    // Lade-Timeout (8 s) setzt die Sperre notfalls zurueck, sie kann also
+    // nicht haengen bleiben. Ein Fingertipp auf das Bild gilt weiterhin
+    // sofort -- wer tippt, will ein neues Bild.
+    _cameraRefreshTimer = setInterval(function () {
+      if (_camLaedt) return;
+      refresh();
+    }, _camRefreshMs);
 
     // Automatisch schliessen, wenn der Flow eine Dauer mitgibt.
     // 0 oder nichts = offen lassen (Verhalten vor der Erweiterung).
@@ -3653,6 +3675,7 @@
   }
 
   function closeCameraModal() {
+    _camLaedt = false;
     clearInterval(_cameraRefreshTimer);
     if (_cameraLoadTimer) { clearTimeout(_cameraLoadTimer); _cameraLoadTimer = null; }
     if (_cameraAutoCloseTimer) { clearTimeout(_cameraAutoCloseTimer); _cameraAutoCloseTimer = null; }

@@ -183,6 +183,10 @@
   var _tilePower      = true;  // Watt-Wert auf den Gerätekacheln anzeigen
   var _blindControl   = 'slider'; // 'slider' | 'buttons' | 'both'
   var _camRefreshMs   = 10000; // Kamerabild: Abrufintervall (Einstellung, Standard 10 s)
+  // Fuer welche Einstellung der Startwert von --tile-h zuletzt gesetzt wurde;
+  // null = noch nie. Bewusst hier oben und nicht bei _tileHeightMode, denn die
+  // Stelle, die ihn liest, steht weiter oben als jene Deklarationen.
+  var _tileHSaat      = null;
   var _cameraFilterEnabled  = false; // 📷 Camera Filter Button
   var _speakerFilterEnabled = false; // 🎵 Speaker Filter Button
   var _thermostatFilterEnabled = false; // 🌡️ Thermostat Filter Button
@@ -1148,6 +1152,35 @@
   updateClock();
   scheduleClock();
 
+  // ── Akzent als Schriftfarbe ─────────────────────────
+  // Im hellen Thema steht der Akzent als Schrift auf --surface-on (#FFF8EC),
+  // einem fast weissen Ton derselben Farbe. Fuer das voreingestellte Orange
+  // gemessen: Kontrast 1,92 statt der geforderten 4,5. Ausgerechnet der
+  // wichtigere Zustand war damit der blassere — "Ein" las sich schwaecher
+  // als "Aus" mit 3,26.
+  //
+  // Ein fester Abdunklungsfaktor taete es nicht: x0,6 passt fuer Orange, bei
+  // einem gelben Akzent kaeme nur 3,22 heraus — und die Farbe ist einstellbar.
+  // Darum in Schritten abdunkeln, bis es reicht.
+  function _leuchtkraft(r, g, b) {
+    var w = [r, g, b].map(function (v) {
+      v = v / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2];
+  }
+
+  function _akzentTextHell(r, g, b) {
+    var hintergrund = _leuchtkraft(255, 248, 236);   // --surface-on, helles Thema
+    var f = 1;
+    while (f > 0.2) {
+      if ((hintergrund + 0.05) / (_leuchtkraft(r * f, g * f, b * f) + 0.05) >= 4.5) break;
+      f -= 0.05;
+    }
+    return 'rgb(' + Math.round(r * f) + ',' + Math.round(g * f) + ',' +
+           Math.round(b * f) + ')';
+  }
+
   // ── Daten laden ─────────────────────────────────────
   var _loadRetryTimer = null;
 
@@ -1210,8 +1243,27 @@
         if (!berechnet) document.body.classList.remove('fit-compact');
         // 'squarefit' startet auf der Mindestbreite; _fitTiles hebt danach auf
         // die tatsaechlich gerenderte Breite an und waechst von dort weiter.
-        var tileH = _tileHeightMode === 'square' ? _tileMinPx + 'px' : '100px';
-        document.documentElement.style.setProperty('--tile-h', tileH);
+        //
+        // Den Startwert nur setzen, wenn er wirklich neu gebraucht wird.
+        // Frueher lief diese Zuweisung bei jedem Auffrischen — also alle 15
+        // Minuten — und warf eine laengst berechnete Kachelhoehe weg. Die Seite
+        // schrumpfte dadurch fuer rund 110 ms auf einen Bruchteil ihrer Hoehe,
+        // der Browser kappte die Scroll-Position auf das dann geltende Maximum,
+        // und _scheduleFit stellte zwar die Hoehe wieder her, die Position aber
+        // nicht. Wer weit unten stand, wurde viermal pro Stunde nach oben
+        // gerissen. Gemessen bei 40 Geraeten auf 800 x 480: Seite 5096 px, fuer
+        // 110 ms nur 2296 px, Position von 4000 auf 1816 gekappt.
+        //
+        // Im Schluessel steckt die Kachelbreite, weil 'square' den Startwert
+        // daraus ableitet. Ein Moduswechsel faellt ebenfalls darunter und setzt
+        // --tile-h damit wieder auf den CSS-Standard, wenn jemand die Rechnerei
+        // abwaehlt.
+        var saat = _tileHeightMode + '/' + _tileMinPx;
+        if (_tileHSaat !== saat) {
+          _tileHSaat = saat;
+          var tileH = _tileHeightMode === 'square' ? _tileMinPx + 'px' : '100px';
+          document.documentElement.style.setProperty('--tile-h', tileH);
+        }
         // Flow-Filter merken — Server-Semantik beibehalten:
         //   null  = alle Flows zeigen
         //   []    = keine Flows zeigen  (__none__ wird serverseitig zu [] konvertiert)
@@ -1252,6 +1304,9 @@
         root.style.setProperty('--toggle-on',  accent);
         root.style.setProperty('--border-on',  'rgba('+ar+','+ag+','+ab+',0.35)');
         root.style.setProperty('--shadow-on',  '0 2px 10px rgba('+ar+','+ag+','+ab+',0.22), 0 0 1px rgba('+ar+','+ag+','+ab+',0.3)');
+        // Gilt nur im hellen Thema; welche Farbe zaehlt, entscheidet
+        // --accent-text im Stylesheet.
+        root.style.setProperty('--accent-hell', _akzentTextHell(ar, ag, ab));
         // Kachelform
         var radii = { sharp: '6px', rounded: '14px', pill: '28px' };
         root.style.setProperty('--radius', radii[cfg.tileRadius] || '14px');

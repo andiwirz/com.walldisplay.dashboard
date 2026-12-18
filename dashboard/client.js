@@ -1184,6 +1184,29 @@
   // ── Daten laden ─────────────────────────────────────
   var _loadRetryTimer = null;
 
+  // Zonen und Geraete holen und zeichnen. Eigene Funktion, damit der
+  // Einstellungs-Rueckruf sie anstossen kann, ohne dass der ganze Block eine
+  // Ebene tiefer einruecken muss.
+  function _ladeZonenUndGeraete() {
+    xhr('GET', '/api/zones', null, function (err, zonesData) {
+      if (err) { showError(); _loadRetryTimer = setTimeout(loadData, 5000); return; }
+
+      xhr('GET', '/api/devices', null, function (err2, devicesData) {
+        if (err2) { showError(); _loadRetryTimer = setTimeout(loadData, 5000); return; }
+
+        zones = {};
+        zonesData.forEach(function (z) { zones[z.id] = z; });
+
+        devices = {};
+        devicesData.forEach(function (d) { devices[d.id] = d; });
+
+        render();
+        connectSSE();
+        startPolling(); // Parallel-Poll für Capabilities die Homey nicht via SSE pusht (z.B. input_external_1)
+      });
+    });
+  }
+
   function loadData() {
     if (_loadRetryTimer) { clearTimeout(_loadRetryTimer); _loadRetryTimer = null; }
     showLoading();
@@ -1415,24 +1438,19 @@
           root.style.setProperty('--header-h', '50px');
         }
       }
-    });
-
-    xhr('GET', '/api/zones', null, function (err, zonesData) {
-      if (err) { showError(); _loadRetryTimer = setTimeout(loadData, 5000); return; }
-
-      xhr('GET', '/api/devices', null, function (err2, devicesData) {
-        if (err2) { showError(); _loadRetryTimer = setTimeout(loadData, 5000); return; }
-
-        zones = {};
-        zonesData.forEach(function (z) { zones[z.id] = z; });
-
-        devices = {};
-        devicesData.forEach(function (d) { devices[d.id] = d; });
-
-        render();
-        connectSSE();
-        startPolling(); // Parallel-Poll für Capabilities die Homey nicht via SSE pusht (z.B. input_external_1)
-      });
+      // Erst jetzt die Geraete holen. Frueher stand dieser Aufruf neben dem
+      // Einstellungs-Rueckruf statt darin, lief also parallel — und wer
+      // zuerst antwortete, bestimmte das erste Bild. Kamen die Geraete
+      // zuerst, zeichnete das Dashboard mit den Vorgabewerten: falsche
+      // Kachelhoehe, falsche Akzentfarbe, Watt auf den Kacheln trotz
+      // abgeschalteter Einstellung. Nachgestellt mit verzoegerten Antworten,
+      // in beide Richtungen.
+      //
+      // Der Aufruf steht bewusst ausserhalb des if (!err && cfg) daruber:
+      // faellt /api/settings aus, wird trotzdem geladen und mit den Vorgaben
+      // gezeichnet. Ein Dashboard mit falscher Kachelhoehe ist besser als
+      // ein leeres.
+      _ladeZonenUndGeraete();
     });
   }
 
@@ -2810,6 +2828,27 @@
     return null;
   }
 
+  // Feuchte und Leistung stehen mit Symbol und fester Einheit auf der Kachel.
+  // Beide wurden frueher gezeichnet, aber nie aktualisiert: updateCard kennt
+  // nur .device-value.primary (Temperatur) und [data-capid] (Custom-Caps), und
+  // diese zwei sind weder das eine noch das andere. Gemeldet fuer die Leistung
+  // in Issue #24 von DagStorli; die Feuchte traf es genauso.
+  //
+  // Darum eine Tabelle statt zweier Bloecke: gezeichnet und aktualisiert wird
+  // aus derselben Quelle, ein dritter Wert kaeme mit einer Zeile dazu.
+  var _KACHELWERTE = [
+    { cap: CAP.MEASURE_HUMIDITY, sym: '\uD83D\uDCA7', einheit: '%' },
+    { cap: CAP.MEASURE_POWER,    sym: '\u26A1',       einheit: 'W' }
+  ];
+
+  // Bewusst nicht _formatCapValue: das nimmt die Einheit des Geraets und
+  // rundet unterhalb von 10 auf zwei Stellen. Auf einer kleinen Kachel stoert
+  // jede Nachkommastelle, hier wird darum ganzzahlig gerundet.
+  function _kachelMesswert(cap, sym, einheit) {
+    var v = cap ? cap.value : null;
+    return sym + ' ' + (v !== null && v !== undefined ? Math.round(v) + ' ' + einheit : '--');
+  }
+
   function buildValueElements(d) {
     var caps      = d.capabilitiesObj || {};
     var capIds    = d.capabilities    || [];
@@ -2830,21 +2869,17 @@
       added++;
     }
 
-    // Luftfeuchtigkeit
-    if (caps[CAP.MEASURE_HUMIDITY]) {
-      var el = createElement('div', 'device-value');
-      var val = caps[CAP.MEASURE_HUMIDITY].value;
-      el.textContent = '💧 ' + (val !== null && val !== undefined ? Math.round(val) + ' %' : '--');
-      container.appendChild(el);
-      added++;
-    }
-
-    // Leistung — abschaltbar, da der Wert auf kleinen Kacheln schnell stört
-    if (caps[CAP.MEASURE_POWER] && _tilePower) {
-      var el = createElement('div', 'device-value');
-      var val = caps[CAP.MEASURE_POWER].value;
-      el.textContent = '⚡ ' + (val !== null && val !== undefined ? Math.round(val) + ' W' : '--');
-      container.appendChild(el);
+    // Luftfeuchtigkeit und Leistung. Das data-tilecap ist der Haken, an dem
+    // updateCard sie spaeter wiederfindet.
+    for (var wi = 0; wi < _KACHELWERTE.length; wi++) {
+      var w = _KACHELWERTE[wi];
+      if (!caps[w.cap]) continue;
+      // Die Leistung ist abschaltbar, da der Wert auf kleinen Kacheln stoert.
+      if (w.cap === CAP.MEASURE_POWER && !_tilePower) continue;
+      var elw = createElement('div', 'device-value');
+      elw.textContent = _kachelMesswert(caps[w.cap], w.sym, w.einheit);
+      elw.setAttribute('data-tilecap', w.cap);
+      container.appendChild(elw);
       added++;
     }
 
@@ -3098,6 +3133,13 @@
       var val = caps[CAP.MEASURE_TEMP].value;
       prim.innerHTML = (val !== null && val !== undefined ? val.toFixed(1) : '--') +
         '<span class="value-unit"> °C</span>';
+    }
+
+    // Feuchte und Leistung — siehe _KACHELWERTE.
+    for (var wu = 0; wu < _KACHELWERTE.length; wu++) {
+      var wk = _KACHELWERTE[wu];
+      var elu = card.querySelector('[data-tilecap="' + wk.cap + '"]');
+      if (elu && caps[wk.cap]) elu.textContent = _kachelMesswert(caps[wk.cap], wk.sym, wk.einheit);
     }
 
     // Fallback-Werte (Custom Capabilities) live aktualisieren
